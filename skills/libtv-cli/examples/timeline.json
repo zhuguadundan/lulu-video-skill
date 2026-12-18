@@ -1,0 +1,10 @@
+[
+  {
+    "id": "S01-01", "video": "S01-01.mp4", "first": 0, "frames": 75,
+    "lines": [{"at": 0.40, "role": "噜噜", "text": "我没拿。"}]
+  },
+  {
+    "id": "S01-02", "video": "S01-02.mp4", "first": 5, "frames": 75,
+    "lines": [{"at": 0.32, "role": "噜妹", "text": "那你背后呢？"}]
+  }
+]

@@ -1,0 +1,142 @@
+# ===========================================================================
+# 水豚噜噜视频创作 Skill 仓库 .gitignore
+# 目标：只提交代码 / 提示词 / 文档，所有音视频素材、成片和本地素材库不进入 Git
+# ===========================================================================
+
+# ------------------------- 1. 音视频素材与成片目录（整目录忽略） -------------------------
+# 现有三个本地素材/成片目录（体积大：视频成片 ~3.4G、视频素材 ~339M、音频素材 ~7M）
+视频素材/
+视频成片/
+音频素材/
+
+# 常见视频格式（注意：不忽略 *.ts，避免误伤未来的 TypeScript 源码）
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.flv
+*.wmv
+*.m4v
+*.mpg
+*.mpeg
+*.3gp
+*.mts
+*.m2ts
+*.rmvb
+*.vob
+
+# 常见音频格式
+*.mp3
+*.wav
+*.flac
+*.aac
+*.m4a
+*.ogg
+*.wma
+*.opus
+*.aiff
+*.aif
+*.amr
+*.ape
+
+# 字幕 / 剪辑工程中的大体积中间产物（如未来产生）
+*.srt.bak
+
+# ------------------------- 2. 本地图片素材库与截图 -------------------------
+# 本地工作图片素材库（~25M，11 张即梦/AI 生成角色图与参考图），不入库
+图片素材/
+# PixPin 截图（如 PixPin_2026-04-13_20-34-29.png）
+PixPin_*.png
+# 注意：不在这里一刀切忽略所有 *.png / *.jpg，
+# 以便未来 Skill 文档或精简示例参考图可以正常提交。
+
+# ------------------------- 3. 系统 / Synology 同步垃圾 -------------------------
+.SynologyWorkingDirectory/
+@eaDir/
+#@SynoEAStream/
+#@SynoResource/
+desktop.ini
+Thumbs.db
+ehthumbs.db
+.DS_Store
+._*
+
+# ------------------------- 4. 临时文件 / 备份 / 日志 -------------------------
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+*.log
+~$*
+
+# ------------------------- 5. 敏感信息 / 环境配置 -------------------------
+.env
+.env.*
+!.env.example
+
+# ------------------------- 6. 语言运行时 / 依赖缓存 -------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+.venv/
+venv/
+env/
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.next/
+dist/
+build/
+
+# ------------------------- 7. 工具工作目录与凭据（防敏感信息入库） -------------------------
+.libtv/
+credentials.json
+*credentials*.json
+*.pem
+*.key
+secrets/
+*token*.json
+
+# ------------------------- 8. 本地打包与模型权重 / 声纹产物 -------------------------
+*.zip
+*.7z
+*.rar
+*.tar.gz
+*.tar
+*.onnx
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.bin
+*.npy
+*.npz
+
+# ------------------------- 9. 游离字幕 / 任务临时文件（仅仓库根目录与根级工作目录） -------------------------
+# 只锚定仓库根目录，避免误伤 skills/ 下的公开源码、示例与测试样例
+/*.ass
+/*.srt
+/work/
+/output/
+/outputs/
+/tmp/
+/temp/
+*_tasks.json
+*manifest*.json
+
+# 显式保护 skills/ 下的公开 JSON 配置、模板与示例素材，不被上面的宽泛规则误伤
+!skills/**/*.json
+!skills/**/*.srt
+!skills/**/*.ass
+!skills/**/*.bin
+
+# 即使在 skills/ 下，凭据 / 密钥类文件也强制忽略（覆盖上面的保护规则）
+skills/**/credentials.json
+skills/**/*credentials*.json
+skills/**/*token*.json
