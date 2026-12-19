@@ -1,6 +1,12 @@
-# M1 离线回归
+# 离线回归
 
-在仓库根目录分别运行。需 Python 3.10+ 标准库、根 README 指定的 FFmpeg / FFprobe，以及只读列出公开文件的 Git。无需登录、联网或付费。父子 Python 都禁写字节码，动态素材和输出随系统临时目录清理。安装包沿用根 README 清单，不含 `tests/`。
+在仓库根目录运行。需 Python 3.10+ 标准库、根 README 指定的 FFmpeg / FFprobe，以及只读列出公开文件的 Git。无需登录、联网或付费。父子 Python 都禁写字节码，动态素材和输出随非同步系统临时目录清理。安装包沿用根 README 清单，不含 `tests/`。
+
+```powershell
+python -B -X utf8 -m unittest discover -s tests -p 'test_*.py' -v
+```
+
+**M3 单入口**检查目录、许可和分发白名单，为[原样示例](../skills/lulu-video/examples/cookie.json)临时生成同名素材并实跑渲染和双验收。v1 用同一示例的旧数组投影保留旧接口断言。
 
 **v1 冻结基线**必须全绿。实跑两镜导出和母版检查，独立解码计帧，核对两类不合格片及超时对白的拒绝原因。隐私检查查已跟踪与未忽略的新文件，只报序号和类别。正则筛查仍需配合发布前人工审查。
 
@@ -8,16 +14,16 @@
 python -B -X utf8 -m unittest discover -s tests -p "test_v1.py" -v
 ```
 
-**v2 目标回归**目前应非零退出。逐项读 FAIL，ERROR 表示还要排查环境或夹具。缺入口、CLI 用法错误、错误原因不符都不能算拒绝成功。开发时不能跳过红项或降低母版标准。
+**v2 目标回归**必须全绿。逐项读 FAIL，ERROR 表示还要排查环境或夹具。缺入口、CLI 用法错误、错误原因不符都不能算拒绝成功。开发时不能跳过红项或降低母版标准。
 
 ```powershell
 python -B -X utf8 -m unittest discover -s tests -p "test_v2*.py" -v
 ```
 
-## M2 接入假设（接口未定）
+## M2 兼容接口
 
-- 在 `skills/libtv-cli/scripts/` 接生产入口。现用 `render.py timeline.json 输出目录`，沿用数组和原镜 WAV 名。镜头加 `overlapFrames` 与本地 `reference`，对白加全局唯一 `lineId`，可选 `captions` 为相对开口的 [起毫秒, 止毫秒, 原文] 列表。允许跨镜，禁止超过片尾。可传 `--shift-frames L3 -3` 仅移动指定句和关联字幕。
-- 取[原三镜](../skills/libtv-cli/examples/workflow/multishot.md)的 75/60/90 帧，只在第一处重叠 7 帧。直接解码检查 218 帧、128 帧直切、136 帧开口。每声道 418560 采样，按无损对白逐样比对，避开 AAC 填充。两句三条外挂字幕，6.20 秒空白。另用 `check_dialogue.py master.mp4 dialogue.wav` 对照干净版与混回源轨版。合成信号不验证发音、口型或烧录像素。
+- 在 `skills/lulu-video/scripts/` 接生产入口。旧夹具用 `render.py timeline.json 输出目录`，沿用数组和原镜 WAV 名。镜头加 `overlapFrames` 与本地 `reference`，对白加全局唯一 `lineId`，可选 `captions` 为相对开口的 [起毫秒, 止毫秒, 原文] 列表。允许跨镜，禁止超过片尾。可传 `--shift-frames L3 -3` 仅移动指定句和关联字幕。
+- 取[原三镜](test_v2_video.py)的 75/60/90 帧，只在第一处重叠 7 帧。直接解码检查 218 帧、128 帧直切、136 帧开口。每声道 418560 采样，按无损对白逐样比对，避开 AAC 填充。两句三条外挂字幕，6.20 秒空白。另用 `check_dialogue.py master.mp4 dialogue.wav` 对照干净版与混回源轨版。合成信号不验证发音、口型或烧录像素。
 - `ledger.py project.json attempts.jsonl` 只记本地事件，绝不提交任务。日限额放项目，尝试独立追加。每进程从 stdin 接一个 JSON 请求，`reserve` 传 inputId、estimate，`charged`、`pendingRefund` 传 attemptId、amount，`unknown` 传 attemptId。成功追加一行含原字段和 attemptId 的记录，stdout 返回含该 ID 的 JSON。`today` 只读返回 charged、reserved。拒绝不落预留。所有负例检查非零退出及 stderr 单一原因码，见用例。若接口定稿有变，只适配调用、字段和原因码映射，保留原始样本与产物断言。
 
 ## 留出题盲评

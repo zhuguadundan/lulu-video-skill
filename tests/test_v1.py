@@ -9,7 +9,11 @@ from offline import LIB, ROOT, OfflineCase, clip, streams, voice
 
 class Baseline(OfflineCase):
     def two_shots(self):
-        shots = json.loads((LIB / "examples/timeline.json").read_text(encoding="utf-8"))
+        project = json.loads((LIB / "examples/cookie.json").read_text(encoding="utf-8"))
+        # Project the new example onto the frozen v1 array interface.
+        shots = [dict(id=s["shotId"], video=s["video"], first=s["first"], frames=s["frames"],
+                      lines=[dict(at=line["atF"] / 25, role=line["role"], text=line["text"])
+                             for line in s["lines"]]) for s in project["shots"]]
         for shot, gray, frames, hz in zip(shots, ("0x555555", "0xaaaaaa"), (75, 80), (400, 800)):
             clip(self.work / shot["video"], gray, frames)
             voice(self.work / f"{shot['id']}-01.wav", hz, 48000)
@@ -67,6 +71,9 @@ class PublicFiles(unittest.TestCase):
         # Git selects files without descending into ignored local media. Never echo matches.
         names = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others",
                                          "--exclude-standard"], cwd=ROOT).decode().split("\0")
+        deleted = subprocess.check_output(["git", "ls-files", "-z", "--deleted"],
+                                          cwd=ROOT).decode().split("\0")
+        names = [name for name in names if name not in deleted]
         patterns = {
             "QQ 邮箱": r"[\w.+-]+@(?:vip\.)?qq\.com",
             "本机路径": r"(?<![a-z])[a-z]:[\\/]|/(?:Users|home|mnt)/|(?:音频|图片|视频)素材[\\/][\w.-]",

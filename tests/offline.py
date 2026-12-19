@@ -11,7 +11,7 @@ import wave
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LIB = ROOT / "skills/libtv-cli"
+LIB = ROOT / "skills/lulu-video"
 COLOR = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 
 

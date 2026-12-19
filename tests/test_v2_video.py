@@ -1,4 +1,4 @@
-"""M2 contract. Inputs and expected positions come from workflow/multishot.md."""
+"""M2 contract. Frozen three-shot inputs and expected positions."""
 import wave
 
 from offline import OfflineCase, clip, ffmpeg, streams, voice

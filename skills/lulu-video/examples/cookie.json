@@ -1,0 +1,22 @@
+{
+  "fps": 25,
+  "totalFrames": 150,
+  "shots": [
+    {
+      "shotId": "S01-01", "reference": "pair.png", "video": "S01-01.mp4",
+      "first": 0, "frames": 75, "overlapPrevF": 0,
+      "action": "固定中景，噜噜在左把饼干藏到背后，右边的噜妹还没看见。饼干露出一角。",
+      "lines": [
+        {"lineId": "L1", "atF": 10, "role": "噜噜", "text": "我没拿。", "wav": "S01-01-01.wav"}
+      ]
+    },
+    {
+      "shotId": "S01-02", "reference": "pair.png", "video": "S01-02.mp4",
+      "first": 5, "frames": 75, "overlapPrevF": 0,
+      "action": "保持左右站位，噜妹视线落到饼干上再开口。噜噜闭嘴把手往里一缩，切。",
+      "lines": [
+        {"lineId": "L2", "atF": 8, "role": "噜妹", "text": "那你背后呢？", "wav": "S01-02-01.wav"}
+      ]
+    }
+  ]
+}
