@@ -1,4 +1,7 @@
 """Local-only event contract. Every request starts a fresh production process."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+import hashlib
 import json
 
 from offline import OfflineCase
@@ -90,3 +93,75 @@ class Ledger(OfflineCase):
         self.assertNotEqual(first, second)
         self.balances(80, 0)
         self.denied("A", 40)
+
+    def limits(self, **limits):
+        self.project.write_text(json.dumps(dict(dailyLimit=100, **limits)), encoding="utf-8")
+
+    def test_per_attempt_and_invalid_limits(self):
+        self.limits(perAttemptLimit=0.3)
+        self.reserve("A", 0.3)
+        self.denied("B", 0.301)
+        for key, value in (("perAttemptLimit", -1), ("totalLimit", None),
+                           ("maxAttempts", True), ("maxAttempts", 1.5)):
+            self.limits(**{key: value})
+            self.denied("B", 0, "UNKNOWN_LIMIT")
+
+    def test_cross_day_total_and_retries(self):
+        self.limits(totalLimit=70, maxAttempts=3)
+        self.charge("A", 60, 50)
+        self.reserve("B", 10)
+        # Recreate yesterday's complete hash chain without changing the system clock.
+        previous = ""
+        rows = self.ledger.read_text().splitlines()
+        with self.ledger.open("wb") as file:
+            for raw in rows:
+                row = json.loads(raw)
+                row.pop("digest")
+                row["day"] = (date.today() - timedelta(days=1)).isoformat()
+                payload = json.dumps(row, sort_keys=True, separators=(",", ":"))
+                previous = hashlib.sha256((previous + payload).encode()).hexdigest()
+                file.write(json.dumps(dict(row, digest=previous)).encode() + b"\n")
+        self.balances(0, 10)
+        self.denied("A", 11)
+        self.charge("A", 10, 0)
+        self.denied("A", 0)
+        totals = json.loads(self.request("today").stdout)
+        self.assertEqual((totals["totalCharged"], totals["attempts"]), (50, 3))
+
+    def test_estimates_hold_until_confirmed(self):
+        self.limits(totalLimit=80)
+        first = self.reserve("A", 40)
+        self.append("unknown", attemptId=first)
+        self.append("estimated", attemptId=first, amount=30)
+        second = self.reserve("B", 20)
+        self.append("estimatedCharge", attemptId=second, amount=35)
+        self.balances(0, 75)
+        self.assertEqual(json.loads(self.request("today").stdout)["estimatedCharge"], 65)
+        self.denied("A", 1, "IN_FLIGHT")
+        self.denied("C", 6)
+        self.append("actual", attemptId=first, amount=25)
+        self.balances(25, 35)
+        self.append("charged", attemptId=second, amount=20)
+        self.assertEqual(json.loads(self.request("today").stdout)["estimatedCharge"], 0)
+        self.reserve("A", 35)
+        self.balances(45, 35)
+
+    def test_excess_actual_and_duplicate_settlement(self):
+        self.limits(perAttemptLimit=10, totalLimit=30)
+        attempt = self.reserve("A", 10)
+        self.append("actual", attemptId=attempt, amount=110)
+        self.balances(110, 0)
+        self.denied("B", 0)
+        before = self.ledger.read_bytes()
+        for event in ("charged", "estimated", "actual"):
+            result = self.request(event, attemptId=attempt, amount=0)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stderr.strip(), "INVALID_TRANSITION")
+        self.assertEqual(before, self.ledger.read_bytes())
+
+    def test_last_attempt_serialized(self):
+        self.limits(maxAttempts=1)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda name: self.request("reserve", inputId=name, estimate=10), "AB"))
+        self.assertCountEqual([r.stderr.strip() for r in results], ["", "BUDGET_EXCEEDED"])
+        self.balances(0, 10)

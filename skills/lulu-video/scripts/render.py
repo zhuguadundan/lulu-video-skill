@@ -188,7 +188,7 @@ def dialogue(shots, plan, total, legacy, base, out, shift):
     (out / "dialogue.srt").write_text("".join(subtitles), encoding="utf-8")
 
 
-def render(shots, plan, total, base, out):
+def render(shots, plan, total, base, out, mode):
     # Only video pads enter the picture graph. Reset the concat time base before each xfade.
     inputs = []
     graph = []
@@ -212,11 +212,22 @@ def render(shots, plan, total, base, out):
     subprocess.run(FF + inputs + ["-i", out / "dialogue.wav", "-filter_complex", ";".join(graph),
         "-map", "[picture]", "-map", f"{len(shots)}:a:0", "-r", "25", "-fps_mode", "cfr",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709",
-        "-colorspace", "bt709", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
+        "-colorspace", "bt709", "-c:a", "aac", "-ar", "48000", "-ac", "2",
+        "-metadata", f"mode={mode}", "-movflags", "+faststart+use_metadata_tags",
         partial], check=True, stderr=subprocess.DEVNULL)
     if int(probe(partial)["nb_frames"]) != total:
         raise SystemExit("FRAME_COUNT")
     partial.rename(out / "master.mp4")
+
+
+def preview(out, mode):
+    if not (out / "dialogue.srt").stat().st_size:
+        raise SystemExit("NO_CAPTIONS")
+    # A fixed relative filename avoids filter escaping for Windows drives and spaces.
+    subprocess.run(FF + ["-i", "master.mp4", "-vf", "subtitles=dialogue.srt",
+        "-c:v", "libx264", "-c:a", "copy", "-metadata", f"mode={mode}",
+        "-movflags", "+faststart+use_metadata_tags", "partial.mp4"], cwd=out, check=True)
+    (out / "partial.mp4").rename(out / "preview-subtitled.mp4")
 
 
 if __name__ == "__main__":
@@ -224,16 +235,23 @@ if __name__ == "__main__":
     parser.add_argument("timeline", type=Path)
     parser.add_argument("output", type=Path, help="new directory")
     parser.add_argument("--shift-frames", nargs=2, metavar=("LINE_ID", "FRAMES"))
+    parser.add_argument("--preview-subtitled", action="store_true", help="also burn SRT into a review copy")
     args = parser.parse_args()
     try:
         base = args.timeline.resolve().parent
         data = json.loads(args.timeline.read_text(encoding="utf-8-sig"))
+        mode = data.get("mode", "rehearsal") if isinstance(data, dict) else "rehearsal"
+        if mode not in ("rehearsal", "production"):
+            raise SystemExit("INVALID_MODE")
         shots, plan, total, legacy = timeline(data, base)
         args.output.mkdir()
         dialogue(shots, plan, total, legacy, base, args.output, args.shift_frames)
-        (args.output / "plan.json").write_text(json.dumps({"shots": plan, "totalFrames": total},
+        (args.output / "plan.json").write_text(json.dumps({"mode": mode, "shots": plan, "totalFrames": total},
             ensure_ascii=False, indent=2), encoding="utf-8")
-        render(shots, plan, total, base, args.output)
+        print("mode", mode)
+        render(shots, plan, total, base, args.output, mode)
+        if args.preview_subtitled:
+            preview(args.output, mode)
     except subprocess.CalledProcessError:
         raise SystemExit("MEDIA_ERROR")
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):

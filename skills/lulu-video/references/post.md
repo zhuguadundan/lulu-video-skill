@@ -11,6 +11,7 @@
 
 在非同步本地盘另建工作目录。复制[两镜示例](../examples/cookie.json)作 `project.json`，这是唯一可编辑的剪辑事实源，账本独立。工程用 UTF-8，路径相对工程所在目录。素材未齐能排演，渲染前必须备齐。助手从工程整理 `分镜.md`，从本次导出与审片证据整理 `验收.md`。修订后重新派生，不反向编辑产物。
 
+- 顶层 `mode` 写入 `plan.json` 和 MP4 元数据。静帧预演、替身测试、未标模式的旧工程和数组默认 `rehearsal`，双验收通过仍只算预演。确认全片换成实拍并逐镜核对来源后，显式写 `"mode":"production"` 重新导出。脚本不能从像素判断素材来源。
 - `fps` 固定 25，每帧 40 毫秒，48 kHz 每声道 1920 采样。`shots` 按剪辑顺序，唯一稳定的 `shotId` 如 `S01-01`。每镜需可解码的 `reference`、BT.709 矩阵/传递/原色齐全的 `video` 及 `lines`（无对白用空数组）。`action` 供导演使用。脚本不判断参考图与人物是否相符。
 - 同源多段用不同镜号指向同一视频。先归一到 25 fps，从零基 `first` 取 `frames` 帧。`overlapPrevF` 为与前镜叠化帧数，首镜为 0，0 直切。叠化短于两镜，同一镜前后重叠之和不得超过镜长。`startF` = 前镜结束帧（不含）减重叠，首镜从 0 起。`totalFrames` = 镜长总和减重叠总和。两个派生值可省，写入必须吻合。
 - 每句有全局唯一且不随剪辑改号的 `lineId`、`role`、原话 `text`、干声 `wav` 和镜内整数入点 `atF`。按实际开口排序，起点在本镜，可跨镜延续，不得相撞或越片尾。单句 WAV 用显式路径绑定 ID，省略路径时按镜号与两位句序查找。
@@ -21,16 +22,13 @@
 
 默认只映射角色干声，静音全部视频原轨，不加旁白、配乐、环境声或拟音。无需私人声样。正式版按角色固定有本次用途许可的中文多角色声线、模型版本和参数，分角色回听短促回嘴、轻声和重读。线上配音先核发送台词与费用权限。
 
-**Windows 预演**。在空的试音版本目录准备工程副本，`$lib` 指向技能目录。Windows PowerShell 5.1 的 [speak.ps1](../scripts/speak.ps1) 读取含 `id` 的镜头数组。先从工程临时派生，只供试音。
+**Windows 预演**。在空的试音版本目录准备工程副本，`$lib` 指向技能目录。Windows PowerShell 5.1 的 [speak.ps1](../scripts/speak.ps1) 直接读工程的 `shots` 或镜头数组，镜号用 `shotId`、旧 `shot` 或 `id` 之一。
 
 ```powershell
-$p = Get-Content -Raw -Encoding UTF8 project.json | ConvertFrom-Json
-$rows = @($p.shots | ForEach-Object { @{id=$_.shotId; lines=$_.lines} })
-ConvertTo-Json -InputObject $rows -Depth 8 | Set-Content -Encoding UTF8 preview.json
-& "$lib/scripts/speak.ps1" -Timeline preview.json
+& "$lib/scripts/speak.ps1" -Timeline project.json
 ```
 
-需 System.Speech 可枚举的 zh-CN 桌面语音，缺失时安装简体中文语音功能。可用 `-Voice` 固定名称、`-ExtraRoles @{'店员'=@(0,1)}` 加角色。脚本用同一基础音色调速移调，输出 `镜号-两位句序.wav`，遇已有文件停止。按原句序与 ID 对应后再入工程。
+需 System.Speech 可枚举的 zh-CN 桌面语音，缺失时安装简体中文语音功能。可用 `-Voice` 固定名称、`-ExtraRoles @{'店员'=@(0,1)}` 加角色。脚本用同一基础音色调速移调，输出 `镜号-两位句序.wav`，遇已有文件停止。仅将超过 200 毫秒的连续句尾静音裁到 60 毫秒，保留句中停顿和短尾音。按原句序与 ID 对应后再入工程，按新实长核字幕和碰撞。
 
 **连读与停顿**。逐句像念清单时，试中文 B 版候选，同场同角连读，换人或情绪突变处分组。沿波形低能量气口切回，留住辅音和尾韵。首字对齐但“饭”早了 0.24 秒，在“块”后补 6 帧静音（每声道 11520 采样），接回原句，重测尾字和字幕。越界就调分句语速或重录。对照上下镜实听再决定，B 版尚未签收。
 
@@ -59,8 +57,10 @@ python -B -X utf8 "$lib/scripts/check_dialogue.py" out/master.mp4 out/dialogue.w
 
 ## 验收与交付
 
+渲染命令可加 `--preview-subtitled`，从干净母版和本次 `dialogue.srt` 派生烧字审片副本 `preview-subtitled.mp4`，需非空字幕、FFmpeg 的 subtitles 滤镜与中文字库。缺字或位置不当须复看。双验收仍独立跑在 `master.mp4` 上。验收记录首行写明模式，只有 `production` 经双验收和声画审片通过才交正式成片。
+
 - **结构**。记录文件版本、帧数、时长与检查退出码。`check_master.py` 查解码、时间戳、音画首尾一帧内和跳播一致性。默认母版 1080×1920、25 fps、SAR 1:1、BT.709、yuv420p、H.264 和 AAC 48 kHz 双声道。逐条复看 REVIEW。
 - **内容**。有 plan 时核计划、字幕、静音和对白，还会调用对白检查。`check_dialogue.py` 另可独立运行，将同环境重编码的干声与成片 AAC 解码对比。SOURCE_AUDIO 时核原轨混入或编码器差异。两者独立于渲染器，均不能代替上述观看和回听。逐镜记证据、改动和复验结果。
 - **未检项**。分列未看、未听、未测事项。未实听写“听感未验”，不以转写替代。合成信号不验证表演、发音、口型和字幕显示。
 
-默认交可播放的 `master.mp4`、分镜和验收记录，字幕外挂。精修另交无烧字无原声的纯画面、48 kHz 对白 WAV 和按稳定 lineId 关联的单句 WAV、入点、SRT/ASS 与切点表。用 `plan.json` 的 startF 和 offsetSamples 算绝对入点，单句取自原干声。纯画面另行去音轨，ASS 从最终 SRT 派生，样式、画内字和烧录另做，脚本不自动输出这些文件或剪映草稿。复制后对照 SHA-256 并跳播副本。
+默认交可播放的 `master.mp4`、分镜和验收记录，字幕外挂。精修另交无烧字无原声的纯画面、48 kHz 对白 WAV 和按稳定 lineId 关联的单句 WAV、入点、SRT/ASS 与切点表。用 `plan.json` 的 startF 和 offsetSamples 算绝对入点，单句取自原干声。纯画面另行去音轨，ASS 从最终 SRT 派生，正式样式和画内字另做，脚本不自动输出这些文件或剪映草稿。复制后对照 SHA-256 并跳播副本。

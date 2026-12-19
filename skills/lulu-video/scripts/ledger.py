@@ -10,6 +10,8 @@ import uuid
 
 # Never round a debit or a reservation down to fit a limit.
 getcontext().traps[Inexact] = True
+ESTIMATED = ("estimated", "estimatedCharge")
+ACTUAL = ("actual", "charged")
 
 
 def unique_keys(pairs):
@@ -48,11 +50,28 @@ def fingerprint(identity):
 class Budget:
     def __init__(self, today):
         self.today = today
-        self.charged = self.reserved = Decimal(0)
+        self.charged = self.total_charged = self.reserved = self.estimated = Decimal(0)
         self.attempts = {}
         self.active = {}
 
-    def apply(self, row, limit=None):
+    def balances(self):
+        return dict(charged=self.charged, reserved=self.reserved, estimatedCharge=self.estimated,
+                    totalCharged=self.total_charged, attempts=len(self.attempts))
+
+    def check_limits(self, project, estimate):
+        daily = amount(project.get("dailyLimit"), "UNKNOWN_LIMIT")
+        single = amount(project.get("perAttemptLimit", daily), "UNKNOWN_LIMIT")
+        maximum = project.get("maxAttempts")
+        if "maxAttempts" in project and (type(maximum) is not int or maximum < 0):
+            raise SystemExit("UNKNOWN_LIMIT")
+        held = self.reserved + estimate
+        if (estimate > single or self.charged + held > daily
+                or ("totalLimit" in project and self.total_charged + held >
+                    amount(project["totalLimit"], "UNKNOWN_LIMIT"))
+                or (maximum is not None and len(self.attempts) >= maximum)):
+            raise SystemExit("BUDGET_EXCEEDED")
+
+    def apply(self, row, project=None):
         event = row["event"]
         attempt = row["attemptId"]
         day = date.fromisoformat(row["day"])
@@ -66,24 +85,34 @@ class Budget:
             if key in self.active:
                 prior = self.attempts[self.active[key]]
                 raise SystemExit("UNKNOWN_RECEIPT" if prior["event"] == "unknown" else "IN_FLIGHT")
-            if limit is not None and self.charged + self.reserved + estimate > limit:
-                raise SystemExit("BUDGET_EXCEEDED")
+            if project is not None:
+                self.check_limits(project, estimate)
             self.active[key] = attempt
             self.reserved += estimate
         else:
             prior = self.attempts.get(attempt)
             if not prior or day < date.fromisoformat(prior["day"]):
                 raise SystemExit("INVALID_ATTEMPT")
-            if event == "pendingRefund" and prior["event"] == "charged":
+            state = prior["event"]
+            if event == "pendingRefund" and state in ACTUAL:
                 if amount(row.get("amount"), "INVALID_REFUND") > prior["amount"]:
                     raise SystemExit("INVALID_REFUND")
                 # No credit until a refund actually arrives.
-            elif event == "unknown" and prior["event"] == "reserve":
+            elif event == "unknown" and state == "reserve":
                 row = {**prior, **row}
-            elif event == "charged" and prior["event"] in ("reserve", "unknown"):
+            elif event in ESTIMATED and state in ("reserve", "unknown"):
+                # An estimate never releases an existing hold or proves payment.
+                provisional = amount(row.get("amount"), "UNKNOWN_QUOTE")
+                self.estimated += provisional
+                self.reserved += max(0, provisional - prior["estimate"])
+                row = {**prior, **row, "estimate": max(prior["estimate"], provisional)}
+            elif event in ACTUAL and state in ("reserve", "unknown", *ESTIMATED):
                 paid = amount(row.get("amount"), "UNKNOWN_RECEIPT")
                 del self.active[prior["fingerprint"]]
                 self.reserved -= prior["estimate"]
+                if state in ESTIMATED:
+                    self.estimated -= prior["amount"]
+                self.total_charged += paid
                 if day == self.today:
                     self.charged += paid
             else:
@@ -120,27 +149,27 @@ def replay(file, budget):
 
 def request(project, ledger, data):
     event = data["event"]
-    fields = {"reserve": {"inputId", "estimate"}, "unknown": {"attemptId"},
-              "charged": {"attemptId", "amount"}, "pendingRefund": {"attemptId", "amount"},
-              "today": set()}
+    fields = {"reserve": {"inputId", "estimate"}, "unknown": {"attemptId"}, "today": set()}
+    for kind in (*ESTIMATED, *ACTUAL, "pendingRefund"):
+        fields[kind] = {"attemptId", "amount"}
     if event not in fields or data.keys() - fields[event] - {"event"}:
         raise SystemExit("INVALID_EVENT")
     if project.resolve() == ledger.resolve() or (ledger.exists() and project.samefile(ledger)):
         raise SystemExit("LEDGER_PATH")
     if event == "today" and not ledger.exists():
-        return dict(charged=0, reserved=0)
+        return Budget(date.today()).balances()
     with ledger.open("rb" if event == "today" else "a+b") as file:
         lock(file)
         budget = Budget(date.today())
         previous = replay(file, budget)
         if event == "today":
-            return dict(charged=budget.charged, reserved=budget.reserved)
+            return budget.balances()
         row = dict(data, day=budget.today.isoformat())
-        limit = None
+        limits = None
         if event == "reserve":
-            limit = amount(decode(project.read_bytes()).get("dailyLimit"), "UNKNOWN_LIMIT")
+            limits = decode(project.read_bytes())
             row.update(attemptId=str(uuid.uuid4()), fingerprint=fingerprint(row.get("inputId")))
-        budget.apply(row, limit)
+        budget.apply(row, limits)
         row["digest"] = hashlib.sha256(previous + encode(row)).hexdigest()
         record = encode(row) + b"\n"
         file.seek(0, os.SEEK_END)

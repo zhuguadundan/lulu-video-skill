@@ -2,6 +2,8 @@
 
 在仓库根目录运行。需 Python 3.10+ 标准库、根 README 指定的 FFmpeg / FFprobe，以及只读列出公开文件的 Git。无需登录、联网或付费。父子 Python 都禁写字节码，动态素材和输出随非同步系统临时目录清理。安装包沿用根 README 清单，不含 `tests/`。
 
+**v2.1** 另需 Windows PowerShell 5.1、System.Speech 可用的 zh-CN 桌面语音、FFmpeg subtitles 滤镜和中文字库。实跑工程与旧数组试音，核尾静音和句中停顿，逐帧比对烧字副本与干净母版，查两种模式的元数据。合成画面只验接口和字幕区变化。另查前置核价与一次授权、跨日限额、并发预留、估算占用与实扣对账。
+
 ```powershell
 python -B -X utf8 -m unittest discover -s tests -p 'test_*.py' -v
 ```
@@ -24,7 +26,7 @@ python -B -X utf8 -m unittest discover -s tests -p "test_v2*.py" -v
 
 - 在 `skills/lulu-video/scripts/` 接生产入口。旧夹具用 `render.py timeline.json 输出目录`，沿用数组和原镜 WAV 名。镜头加 `overlapFrames` 与本地 `reference`，对白加全局唯一 `lineId`，可选 `captions` 为相对开口的 [起毫秒, 止毫秒, 原文] 列表。允许跨镜，禁止超过片尾。可传 `--shift-frames L3 -3` 仅移动指定句和关联字幕。
 - 取[原三镜](test_v2_video.py)的 75/60/90 帧，只在第一处重叠 7 帧。直接解码检查 218 帧、128 帧直切、136 帧开口。每声道 418560 采样，按无损对白逐样比对，避开 AAC 填充。两句三条外挂字幕，6.20 秒空白。另用 `check_dialogue.py master.mp4 dialogue.wav` 对照干净版与混回源轨版。合成信号不验证发音、口型或烧录像素。
-- `ledger.py project.json attempts.jsonl` 只记本地事件，绝不提交任务。日限额放项目，尝试独立追加。每进程从 stdin 接一个 JSON 请求，`reserve` 传 inputId、estimate，`charged`、`pendingRefund` 传 attemptId、amount，`unknown` 传 attemptId。成功追加一行含原字段和 attemptId 的记录，stdout 返回含该 ID 的 JSON。`today` 只读返回 charged、reserved。拒绝不落预留。所有负例检查非零退出及 stderr 单一原因码，见用例。若接口定稿有变，只适配调用、字段和原因码映射，保留原始样本与产物断言。
+- `ledger.py project.json attempts.jsonl` 只记本地事件，绝不提交任务。日限额放项目，尝试独立追加。每进程从 stdin 接一个 JSON 请求，`reserve` 传 inputId、estimate，`charged`、`pendingRefund` 传 attemptId、amount，`unknown` 传 attemptId。成功追加一行含原字段和 attemptId 的记录，stdout 返回含该 ID 的 JSON。`today` 只读返回 charged、reserved 等，扩展字段见[本地预留](../skills/lulu-video/references/libtv.md)。拒绝不落预留。所有负例检查非零退出及 stderr 单一原因码，见用例。若接口定稿有变，只适配调用、字段和原因码映射，保留原始样本与产物断言。
 
 ## 留出题盲评
 
