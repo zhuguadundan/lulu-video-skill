@@ -2,8 +2,11 @@
 import json
 import subprocess
 import sys
+import wave
 from pathlib import Path
 from collections import Counter
+
+from check_dialogue import check as check_dialogue
 
 if len(sys.argv) != 2 or not Path(sys.argv[1]).is_file():
     sys.exit("Usage: python check_master.py MASTER.mp4")
@@ -16,6 +19,80 @@ def probe(fields, stream=None):
     if stream:
         cmd += ["-select_streams", stream]
     return json.loads(subprocess.check_output(cmd + [path]))
+
+
+def frame_hashes(start=None):
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-xerror"]
+    if start is not None:
+        cmd += ["-ss", str(start / 25)]
+    cmd += ["-i", path, "-map", "0:v:0", "-fps_mode", "passthrough"]
+    if start is not None:
+        cmd += ["-frames:v", "3"]
+    data = subprocess.check_output(cmd + ["-f", "framemd5", "-"])
+    return [row.split(b",")[-1].strip() for row in data.splitlines() if row and not row.startswith(b"#")]
+
+
+def timecode(ms):
+    return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02},{ms%1000:03}"
+
+
+def check_plan(folder, count):
+    plan = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
+    cuts = set()
+    captions = []
+    shot_ids = set()
+    line_ids = set()
+    end = 0
+    previous_overlap = 0
+    previous_length = 0
+    with wave.open(str(folder / "dialogue.wav"), "rb") as wav:
+        if wav.getparams()[:4] != (2, 2, 48000, count * 1920):
+            sys.exit("FAIL: dialogue format or duration")
+        for shot in plan["shots"]:
+            overlap = shot["overlapPrevF"]
+            start = end - overlap
+            if (shot["shotId"] in shot_ids or start != shot["startF"] or start < 0
+                    or (overlap and (overlap >= previous_length or overlap + previous_overlap > previous_length))
+                    or not 0 <= overlap < shot["frames"]):
+                sys.exit("FAIL: invalid shot plan")
+            previous_overlap, previous_length = overlap, shot["frames"]
+            shot_ids.add(shot["shotId"])
+            cuts.update((start, end))
+            end = start + shot["frames"]
+            for line in shot["lines"]:
+                at = start * 1920 + line["offsetSamples"]
+                length = line["samples"]
+                if (line["lineId"] in line_ids or at < wav.tell() or length <= 0
+                        or not start * 1920 <= at < end * 1920
+                        or at + length > wav.getnframes()):
+                    sys.exit("FAIL: dialogue order or range")
+                line_ids.add(line["lineId"])
+                if any(wav.readframes(at - wav.tell())) or len(wav.readframes(length)) != length * 4:
+                    sys.exit("FAIL: non-silent gap or truncated dialogue")
+                previous = 0
+                text = ""
+                origin = round(at / 48)
+                for left, right, phrase in line["captions"]:
+                    if not previous <= left < right <= round((at + length) / 48) - origin or not phrase.strip():
+                        sys.exit("FAIL: caption order or range")
+                    previous = right
+                    text += phrase
+                    interval = f"{timecode(origin+left)} --> {timecode(origin+right)}"
+                    captions.append(f"{len(captions)+1}\n{interval}\n{phrase}")
+                if not text or text != line["text"]:
+                    sys.exit("FAIL: caption text")
+        tail = wav.getnframes() - wav.tell()
+        silence = wav.readframes(tail)
+        if len(silence) != tail * 4 or any(silence):
+            sys.exit("FAIL: dialogue tail")
+    if end != count or plan["totalFrames"] != count:
+        sys.exit("FAIL: planned frame count")
+    actual = (folder / "dialogue.srt").read_text(encoding="utf-8-sig")
+    if actual.rstrip("\n") != "\n\n".join(captions):
+        sys.exit("FAIL: caption mismatch")
+    check_dialogue(path, folder / "dialogue.wav")
+    print("PASS content checks: planned duration, subtitles, silent gaps and decoded dialogue")
+    return cuts
 
 
 streams = probe("stream=codec_type,codec_name,start_time,duration,sample_rate,channels,nb_frames,color_space,color_transfer,color_primaries")["streams"]
@@ -71,3 +148,22 @@ print("REVIEW extreme brightness (s):", dark, "single-frame jumps (s):", flashes
 if errors:
     sys.exit("FAIL: " + " | ".join(errors))
 print("PASS structural checks:", len(frames), "frames.", "Review flagged frames." if dark or flashes else "")
+
+folder = Path(path).parent
+points = {0, len(frames) // 2, len(frames) - 1}
+try:
+    if (folder / "plan.json").is_file():
+        points.update(check_plan(folder, len(frames)))
+    else:
+        print("UNCHECKED no plan.json: planned duration, cuts, captions and dialogue")
+    sequential = frame_hashes()
+    if len(sequential) != len(frames):
+        sys.exit("FAIL: frame hash count")
+    for index in sorted(points):
+        start = max(0, index - 1)
+        if frame_hashes(start) != sequential[start:start+3]:
+            sys.exit(f"FAIL: seek mismatch near frame {index}")
+    print("PASS sequential vs seek at frames:", sorted(points))
+except (OSError, ValueError, KeyError, TypeError, AttributeError, EOFError, wave.Error, subprocess.CalledProcessError):
+    sys.exit("FAIL: invalid plan, unreadable sidecar or decode failure")
+print("UNCHECKED manual review: acting, continuity, speech, lip sync, subtitle display and REVIEW frames")
